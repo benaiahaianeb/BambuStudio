@@ -96,28 +96,11 @@ function(prepare_node_env)
         endif()
 
         message(STATUS "Extracting Node.js...")
-        if(WIN32)
-            execute_process(
-                COMMAND powershell -NoProfile -Command
-                        "Expand-Archive -Path '${NODE_CACHE_DIR}/${NODE_ARCHIVE_NAME}' -DestinationPath '${NODE_CACHE_DIR}' -Force"
-                WORKING_DIRECTORY "${NODE_CACHE_DIR}"
-                RESULT_VARIABLE extract_result
-                OUTPUT_VARIABLE extract_output
-                ERROR_VARIABLE extract_error
-            )
-        else()
-            execute_process(
-                COMMAND tar -xf "${NODE_ARCHIVE_NAME}"
-                WORKING_DIRECTORY "${NODE_CACHE_DIR}"
-                RESULT_VARIABLE extract_result
-                OUTPUT_VARIABLE extract_output
-                ERROR_VARIABLE extract_error
-            )
-        endif()
-
-        if(NOT extract_result EQUAL 0)
-            message(FATAL_ERROR "Failed to extract Node.js archive: ${extract_error}")
-        endif()
+        # Same tool on every platform. Expand-Archive of PowerShell can fail without an error code.
+        file(ARCHIVE_EXTRACT
+            INPUT "${NODE_CACHE_DIR}/${NODE_ARCHIVE_NAME}"
+            DESTINATION "${NODE_CACHE_DIR}"
+        )
 
         # ????????????
         file(REMOVE "${NODE_CACHE_DIR}/${NODE_ARCHIVE_NAME}")
