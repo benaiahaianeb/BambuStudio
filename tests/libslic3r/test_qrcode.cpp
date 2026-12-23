@@ -105,3 +105,25 @@ TEST_CASE("QR code capacity", "[QRCode]")
     params.text += 'x';
     CHECK_FALSE(QRCode::create(params).has_value());
 }
+
+TEST_CASE("QR code color", "[QRCode]")
+{
+    auto check = [](const std::vector<std::string> &colors, int base, int filament, bool inverted, const std::string &new_color = "", const std::vector<bool> &mixed = {}) {
+        QRColorChoice c = choose_qr_color(colors, base, mixed);
+        CHECK(c.filament == filament);
+        CHECK(c.inverted == inverted);
+        CHECK(c.new_color == new_color);
+    };
+    check({"#FFFFFF"}, 1, 0, false, "#000000");                         // only one filament
+    check({"#101010"}, 1, 0, true, "#FFFFFF");                          // dark model
+    check({"#FFFFFF", "#FFFF00", "#202020", "#0000FF"}, 1, 3, false);   // darkest one
+    check({"#FFFFFF", "#F0F0F0", "#000000"}, 1, 0, false, "#000000", {false, false, true}); // mixed filament is not used
+    check({"#000000", "#FFFFFFFF"}, 1, 2, true);                        // with alpha
+    check({"#000000", "#FFFFFF"}, 2, 1, false);
+    check({"#E00000", "#FFFFFF"}, 1, 2, true);                          // better than one more filament
+    check({"#FFFFFF", "#000000"}, 0, 1, false);                         // no model
+    check({"nonsense", "#000000"}, 1, 1, false);
+    check({}, 1, 1, false);
+    CHECK(*color_contrast("#000000", "#ffffff") == Approx(21.));
+    CHECK_FALSE(color_contrast("#00000", "#ffffff").has_value());
+}

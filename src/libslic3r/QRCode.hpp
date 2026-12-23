@@ -63,5 +63,21 @@ private:
     std::vector<bool> m_dark;
 };
 
+// Contrast ratio of two "#RRGGBB" colors, 1 .. 21 (WCAG). Empty when a color is not valid.
+std::optional<double> color_contrast(const std::string &a, const std::string &b);
+// Is the first color darker? False when a color is not valid.
+bool is_darker(const std::string &a, const std::string &b);
+
+struct QRColorChoice
+{
+    int         filament = 0;     // from 1, zero means to add a new filament of new_color
+    std::string new_color;        // "#000000" or "#FFFFFF"
+    bool        inverted = false; // Scanners expect dark modules on a light background
+    static constexpr double MIN_CONTRAST = 3.;
+};
+// Filament for a code placed on a surface printed by base_filament (from 1, zero for a code without a model).
+// Filaments of the project are preferred, a new one is suggested only when none of them has enough contrast.
+QRColorChoice choose_qr_color(const std::vector<std::string> &colors, int base_filament, const std::vector<bool> &is_mixed = {});
+
 } // namespace Slic3r
 #endif // slic3r_QRCode_hpp_

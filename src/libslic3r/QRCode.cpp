@@ -75,7 +75,76 @@ std::optional<double> number(const std::optional<std::string> &str)
     return value;
 }
 
+// Relative luminance of "#RRGGBB" (alpha is ignored)
+std::optional<double> luminance(const std::string &color)
+{
+    if (color.size() < 7 || color[0] != '#') return {};
+    std::array<double, 3> c;
+    for (size_t i = 0; i < 3; ++i) {
+        int value = 0;
+        for (size_t j = 1 + 2 * i; j < 3 + 2 * i; ++j) {
+            const char h     = color[j];
+            const int  digit = h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : -1;
+            if (digit < 0) return {};
+            value = value * 16 + digit;
+        }
+        const double v = value / 255.;
+        c[i]           = v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
 } // namespace
+
+std::optional<double> color_contrast(const std::string &a, const std::string &b)
+{
+    const std::optional<double> la = luminance(a), lb = luminance(b);
+    if (!la || !lb) return {};
+    return (std::max(*la, *lb) + 0.05) / (std::min(*la, *lb) + 0.05);
+}
+
+bool is_darker(const std::string &a, const std::string &b)
+{
+    const std::optional<double> la = luminance(a), lb = luminance(b);
+    return la && lb && *la < *lb;
+}
+
+QRColorChoice choose_qr_color(const std::vector<std::string> &colors, int base_filament, const std::vector<bool> &is_mixed)
+{
+    QRColorChoice result;
+    if (base_filament < 1 || size_t(base_filament) > colors.size() || !luminance(colors[base_filament - 1])) {
+        result.filament = 1;
+        return result;
+    }
+    const std::string &base = colors[base_filament - 1];
+
+    // Filament with the best contrast from one side
+    auto find = [&](bool dark_code, double min_contrast) {
+        int best = 0;
+        for (size_t i = 0; i < colors.size(); ++i) {
+            if (int(i) + 1 == base_filament || (i < is_mixed.size() && is_mixed[i])) continue;
+            if (dark_code ? !is_darker(colors[i], base) : !is_darker(base, colors[i])) continue;
+            if (const double contrast = *color_contrast(colors[i], base); contrast >= min_contrast) {
+                min_contrast = contrast + 1e-9; // the first one of equal filaments wins
+                best         = int(i) + 1;
+            }
+        }
+        return best;
+    };
+
+    const bool dark_code = *color_contrast("#000000", base) >= *color_contrast("#FFFFFF", base);
+    result.inverted      = !dark_code;
+    result.filament      = find(dark_code, QRColorChoice::MIN_CONTRAST);
+    if (result.filament == 0) {
+        // The other side is worse in general, but better than one more filament
+        if (int other = find(!dark_code, QRColorChoice::MIN_CONTRAST + 1.); other != 0) {
+            result.filament = other;
+            result.inverted = dark_code;
+        } else
+            result.new_color = dark_code ? "#000000" : "#FFFFFF";
+    }
+    return result;
+}
 
 std::optional<QRCode> QRCode::create(const QRCodeParams &params)
 {

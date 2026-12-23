@@ -501,9 +501,8 @@ public:
     SupportMaterialInterfacePattern roof_pattern;
     /*!
      * \brief Pattern used in the support infill.
-     * Nothing sets it from the config, but operator== compares it when grouping objects, so it must be initialized.
      */
-    SupportMaterialPattern support_pattern { smpDefault };
+    SupportMaterialPattern support_pattern;
     /*!
      * \brief Line width of the support roof.
      */

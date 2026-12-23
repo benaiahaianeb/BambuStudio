@@ -497,7 +497,30 @@ bool GLGizmoSVG::create_qr_code(ModelVolumeType volume_type, const std::optional
 {
     // Remember look of the last code, but not its content
     static QRCodeParams last_params;
-    QRCodeDialog dialog(wxGetApp().mainframe, last_params, false);
+
+    // Filament of the surface under the code
+    QRCodeTarget target;
+    const Selection &selection = m_parent.get_selection();
+    if (selection.get_model() != nullptr && !selection.is_empty()) {
+        const ModelObjectPtrs &objects = selection.get_model()->objects;
+        const ModelVolume *    volume  = nullptr;
+        if (const GLVolume *gl_volume = selection.get_first_volume(); gl_volume != nullptr)
+            volume = get_model_volume(*gl_volume, objects);
+        if (volume != nullptr && !volume->is_model_part()) volume = nullptr;
+        if (const int idx = selection.get_object_idx(); volume == nullptr && idx >= 0 && size_t(idx) < objects.size())
+            for (const ModelVolume *v : objects[idx]->volumes)
+                if (v->is_model_part()) {
+                    volume = v;
+                    break;
+                }
+        if (volume != nullptr) {
+            target.has_model = true;
+            target.filament  = volume->extruder_id();
+        }
+    }
+    target.type = volume_type;
+
+    QRCodeDialog dialog(wxGetApp().mainframe, last_params, target);
     if (dialog.ShowModal() != wxID_OK) return false;
     last_params = dialog.get_params();
     last_params.text.clear();
@@ -505,9 +528,23 @@ bool GLGizmoSVG::create_qr_code(ModelVolumeType volume_type, const std::optional
     EmbossShape shape = create_qr_shape(dialog.get_code());
     if (shape.shapes_with_ids.empty()) return false;
 
-    Emboss::CreateVolumeParams input = create_input(m_parent, volume_type);
+    volume_type = dialog.get_volume_type();
     // TRN - Default name of a volume with QR code
     Emboss::DataBasePtr base = create_emboss_data_base(m_job_cancel, volume_type, std::move(shape), _u8L("QR code"));
+    if (base == nullptr) return false;
+    if (volume_type != ModelVolumeType::NEGATIVE_VOLUME) {
+        int filament = dialog.get_filament();
+        if (filament == 0) {
+            const size_t index = wxGetApp().sidebar().add_custom_filaments({{wxColour(from_u8(dialog.get_new_color())), std::string()}});
+            if (index != size_t(-1))
+                filament = int(index) + 1;
+            else // limit of filaments
+                show_error(nullptr, _L("A filament for the QR code could not be added. Choose its filament in the object list."));
+        }
+        if (filament > 0) base->filament = filament;
+    }
+    // After the filament is added, it recreates GLVolumes
+    Emboss::CreateVolumeParams input = create_input(m_parent, volume_type);
     return mouse_pos.has_value() ? start_create_volume(input, std::move(base), *mouse_pos) :
                                    start_create_volume_without_position(input, std::move(base));
 }
@@ -1693,7 +1730,7 @@ void GLGizmoSVG::edit_qr_code()
 {
     if (m_volume == nullptr || !m_qr_params.has_value()) return;
     const ObjectID id = m_volume_id;
-    QRCodeDialog   dialog(wxGetApp().mainframe, *m_qr_params, true);
+    QRCodeDialog   dialog(wxGetApp().mainframe, *m_qr_params);
     if (dialog.ShowModal() != wxID_OK || dialog.get_params() == *m_qr_params) return;
     // Selection could be changed by a job finished while the dialog was open
     if (m_volume == nullptr || m_volume_id != id) return;

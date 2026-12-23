@@ -489,6 +489,10 @@ void CreateObjectJob::finalize(bool canceled, std::exception_ptr &eptr)
             new_volume->config.set_key_value("extruder", new ConfigOptionInt(1));
             // write emboss data into volume
             m_input.base->write(*new_volume);
+            if (m_input.base->filament.has_value()) {
+                new_object->config.set("extruder", *m_input.base->filament);
+                new_volume->config.set("extruder", *m_input.base->filament);
+            }
         } else if (!m_results.empty()) {
             int index = 0;
             for (auto shape : m_input.base->shape.shapes_with_ids) {
@@ -806,6 +810,7 @@ void create_volume(
     }
 
     data.write(*volume);
+    if (data.filament.has_value()) volume->config.set("extruder", *data.filament);
 
     // update printable state on canvas
     if (type == ModelVolumeType::MODEL_PART) {

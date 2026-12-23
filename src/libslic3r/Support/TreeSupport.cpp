@@ -1249,8 +1249,7 @@ void TreeSupport::detect_overhangs(bool check_support_necessity/* = false*/)
                 // add enforcer
                 ExPolygons enforced_overhangs;
                 ExPolygons blocker;
-                // enforcers only reaches up to the highest layer with an enforcer.
-                if (layer_nr < enforcers.size() && !enforcers[layer_nr].empty())
+                if (!enforcers.empty()) 
                     enforced_overhangs = intersection_ex(diff_ex(layer->lslices_extrudable, lower_layer->lslices_extrudable), enforcers[layer_nr]);
                 if (is_auto(stype)) {
                     // normal overhang

@@ -64,6 +64,8 @@ public:
     std::optional<float> from_surface;
     // new volume name
     std::string volume_name;
+    // [optional] Filament of a created volume, from 1. Not used for update of an existing volume.
+    std::optional<int> filament;
     // flag that job is canceled
     // for time after process.
     std::shared_ptr<std::atomic<bool>> cancel;

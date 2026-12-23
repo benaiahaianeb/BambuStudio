@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include <wx/dcbuffer.h>
+#include <wx/dcmemory.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 
@@ -12,6 +13,7 @@
 #include "GUI_App.hpp"
 #include "I18N.hpp"
 #include "MainFrame.hpp"
+#include "Plater.hpp"
 #include "Widgets/Label.hpp"
 #include "Widgets/StateColor.hpp"
 #include "format.hpp"
@@ -32,17 +34,31 @@ double smallest_nozzle()
     }
     return result > 0. ? result : 0.4;
 }
+
+const std::array<ModelVolumeType, 3> STYLES{ModelVolumeType::MODEL_PART, ModelVolumeType::PARAMETER_MODIFIER, ModelVolumeType::NEGATIVE_VOLUME};
+
+wxBitmap color_swatch(const std::string &color, int size)
+{
+    wxBitmap   bitmap(size, size);
+    wxMemoryDC dc(bitmap);
+    dc.SetPen(wxPen(wxColour(172, 172, 172)));
+    dc.SetBrush(wxBrush(wxColour(from_u8(color.substr(0, 7)))));
+    dc.DrawRectangle(0, 0, size, size);
+    dc.SelectObject(wxNullBitmap);
+    return bitmap;
+}
 } // namespace
 
-QRCodeDialog::QRCodeDialog(wxWindow *parent, const QRCodeParams &params, bool is_edit)
+QRCodeDialog::QRCodeDialog(wxWindow *parent, const QRCodeParams &params, const std::optional<QRCodeTarget> &target)
     : DPIDialog(parent ? parent : static_cast<wxWindow *>(wxGetApp().mainframe),
                 wxID_ANY,
-                is_edit ? _L("Edit QR code") : _L("Add QR code"),
+                !target.has_value() ? _L("Edit QR code") : _L("Add QR code"),
                 wxDefaultPosition,
                 wxDefaultSize,
                 wxCAPTION | wxCLOSE_BOX)
     , m_params(params)
-    , m_is_edit(is_edit)
+    , m_is_edit(!target.has_value())
+    , m_target(target.value_or(QRCodeTarget{}))
     , m_nozzle(smallest_nozzle())
 {
     SetBackgroundColour(*wxWHITE);
@@ -96,6 +112,8 @@ QRCodeDialog::QRCodeDialog(wxWindow *parent, const QRCodeParams &params, bool is
         m_width->GetTextCtrl()->Bind(wxEVT_TEXT, [this](wxCommandEvent &e) { update(); e.Skip(); });
     }
 
+    if (!m_is_edit) add_color_controls(add_row, field_size);
+
     m_inverted = new CheckBox(this);
     m_inverted->SetValue(m_params.inverted);
     m_inverted->SetToolTip(_L("Print the background instead of the squares. Use it to put a light code on a dark model."));
@@ -112,12 +130,13 @@ QRCodeDialog::QRCodeDialog(wxWindow *parent, const QRCodeParams &params, bool is
 
     m_info = new wxStaticText(this, wxID_ANY, "");
     m_info->SetFont(Label::Body_13);
+    m_info->SetMinSize(wxSize(-1, m_info->GetCharHeight() * 2 + FromDIP(4)));
     main->Add(m_info, 0, wxEXPAND | wxLEFT | wxRIGHT, gap + gap / 2);
     m_warning = new wxStaticText(this, wxID_ANY, "");
     m_warning->SetFont(Label::Body_13);
     m_warning->SetForegroundColour(wxColour(208, 93, 0));
-    // Space for two lines to not resize the dialog while typing
-    m_warning->SetMinSize(wxSize(-1, m_warning->GetCharHeight() * 2 + FromDIP(4)));
+    // Space for three lines to not resize the dialog while typing
+    m_warning->SetMinSize(wxSize(-1, m_warning->GetCharHeight() * 3 + FromDIP(4)));
     main->Add(m_warning, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap + gap / 2);
 
     const StateColor green_bg(std::pair<wxColour, int>(wxColour(206, 206, 206), StateColor::Disabled),
@@ -163,6 +182,76 @@ QRCodeDialog::QRCodeDialog(wxWindow *parent, const QRCodeParams &params, bool is
     m_text->SetInsertionPointEnd();
 }
 
+void QRCodeDialog::add_color_controls(const std::function<void(const wxString &, wxWindow *)> &add_row, const wxSize &size)
+{
+    if (m_target.has_model) {
+        m_style = new ComboBox(this, wxID_ANY, "", wxDefaultPosition, size, 0, nullptr, wxCB_READONLY);
+        m_style->Append(_L("Raised"));
+        m_style->Append(_L("Flush (color only)"));
+        m_style->Append(_L("Engraved"));
+        const auto it = std::find(STYLES.begin(), STYLES.end(), m_target.type);
+        m_style->SetSelection(it == STYLES.end() ? 0 : int(it - STYLES.begin()));
+        m_style->SetToolTip(_L("Flush prints the code into the surface with another filament, the shape of the model is not changed."));
+        add_row(_L("Style"), m_style);
+        m_style->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent &e) { update(); e.Skip(); });
+    }
+
+    m_colors = wxGetApp().plater()->get_extruder_colors_from_plater_config();
+    for (size_t i = 0; i < m_colors.size(); ++i) m_is_mixed.push_back(wxGetApp().preset_bundle->is_mixed_filament(i));
+
+    const int swatch = FromDIP(14);
+    m_filament       = new ComboBox(this, wxID_ANY, "", wxDefaultPosition, size, 0, nullptr, wxCB_READONLY);
+    m_filament->Append(_L("Automatic"));
+    for (size_t i = 0; i < m_colors.size(); ++i)
+        m_filament->Append(format_wxstr(int(i) + 1 == m_target.filament ? _L("Filament %1% (model)") : _L("Filament %1%"), i + 1), color_swatch(m_colors[i], swatch));
+    m_filament->Append(_L("Add black filament"), color_swatch("#000000", swatch));
+    m_filament->Append(_L("Add white filament"), color_swatch("#FFFFFF", swatch));
+    m_filament->SetSelection(0);
+    m_filament->SetToolTip(_L("Automatic uses the filament with the best contrast to the model. When there is none, a black or white one is added."));
+    add_row(_L("Filament"), m_filament);
+    m_filament->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent &e) { update(); e.Skip(); });
+}
+
+ModelVolumeType QRCodeDialog::get_volume_type() const
+{
+    if (m_style == nullptr) return ModelVolumeType::MODEL_PART;
+    return STYLES[size_t(std::clamp(m_style->GetSelection(), 0, int(STYLES.size()) - 1))];
+}
+
+wxString QRCodeDialog::update_color()
+{
+    if (m_filament == nullptr) return {};
+    const bool is_colored = get_volume_type() != ModelVolumeType::NEGATIVE_VOLUME;
+    m_filament->Enable(is_colored);
+
+    const int  selected     = std::max(0, m_filament->GetSelection());
+    const int  count        = int(m_colors.size());
+    const bool is_automatic = selected == 0;
+    const bool has_base     = m_target.has_model && m_target.filament > 0 && m_target.filament <= count;
+    m_color = {};
+    if (is_automatic)
+        m_color = choose_qr_color(m_colors, has_base ? m_target.filament : 0, m_is_mixed);
+    else if (selected <= count)
+        m_color.filament = selected;
+    else
+        m_color.new_color = selected == count + 1 ? "#000000" : "#FFFFFF";
+
+    // Automatic color decides also about inversion
+    const bool drives_inversion = is_colored && is_automatic && has_base;
+    if (drives_inversion && m_inverted->GetValue() != m_color.inverted) m_inverted->SetValue(m_color.inverted);
+    if (m_inverted->IsEnabled() == drives_inversion) m_inverted->Enable(!drives_inversion);
+    m_params.inverted = m_inverted->GetValue();
+
+    if (!is_colored || is_automatic || !has_base) return {};
+    const std::string &base     = m_colors[m_target.filament - 1];
+    const std::string &color    = m_color.filament > 0 ? m_colors[m_color.filament - 1] : m_color.new_color;
+    const auto         contrast = color_contrast(color, base);
+    if (contrast.has_value() && *contrast < QRColorChoice::MIN_CONTRAST) return _L("Low contrast to the model, the code may not scan.");
+    if (is_darker(base, color) && !m_params.inverted) return _L("The code is lighter than the model. Turn on Invert.");
+    if (is_darker(color, base) && m_params.inverted) return _L("The code is darker than the model. Turn off Invert.");
+    return {};
+}
+
 void QRCodeDialog::read_controls()
 {
     wxString text = m_text->GetValue();
@@ -182,6 +271,7 @@ void QRCodeDialog::read_controls()
 void QRCodeDialog::update()
 {
     read_controls();
+    const wxString color_warning = update_color();
     m_code.reset();
 
     wxString info, warning;
@@ -201,6 +291,11 @@ void QRCodeDialog::update()
             warning = format_wxstr(_L("Squares are narrower than two lines of a %1% mm nozzle.\nUse a width of at least %2% mm."),
                                    wxString::Format("%g", m_nozzle), int(std::ceil(2. * m_nozzle * m_params.width / module - 1e-6)));
     }
+    if (m_code.has_value() && m_filament != nullptr && m_filament->GetSelection() == 0 && get_volume_type() != ModelVolumeType::NEGATIVE_VOLUME)
+        info += "\n" + (m_color.filament > 0          ? format_wxstr(_L("Printed with filament %1%."), m_color.filament) :
+                        m_color.new_color == "#000000" ? _L("A black filament will be added to the project.") :
+                                                         _L("A white filament will be added to the project."));
+    if (!color_warning.empty()) warning = warning.empty() ? color_warning : warning + "\n" + color_warning;
     m_info->SetLabel(info);
     m_warning->SetLabel(warning);
     m_ok->Enable(m_code.has_value());
@@ -231,6 +326,8 @@ void QRCodeDialog::on_dpi_changed(const wxRect &)
     m_ok->Rescale();
     m_cancel->Rescale();
     for (ComboBox *box : {m_correction, m_version, m_shape}) box->Rescale();
+    if (m_style != nullptr) m_style->Rescale();
+    if (m_filament != nullptr) m_filament->Rescale();
     if (m_width != nullptr) m_width->Rescale();
     m_inverted->Rescale();
     Fit();

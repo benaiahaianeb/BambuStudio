@@ -1318,8 +1318,7 @@ static void add_cut_volume(TriangleMesh& mesh, ModelObject* object, const ModelV
     vol->config.assign_config(src_volume->config);
     assert(vol->config.id().valid());
     assert(vol->config.id() != src_volume->config.id());
-    if (const ModelMaterial *material = src_volume->material())
-        vol->set_material(src_volume->material_id(), *material);
+    vol->set_material(src_volume->material_id(), *src_volume->material());
     vol->cut_info = src_volume->cut_info;
 }
 
@@ -2023,8 +2022,7 @@ void ModelObject::convert_units(ModelObjectPtrs& new_objects, ConversionType con
             vol->config.assign_config(volume->config);
             assert(vol->config.id().valid());
             assert(vol->config.id() != volume->config.id());
-            if (const ModelMaterial *material = volume->material())
-                vol->set_material(volume->material_id(), *material);
+            vol->set_material(volume->material_id(), *volume->material());
             vol->source.input_file = volume->source.input_file;
             vol->source.object_idx = (int)new_objects.size();
             vol->source.volume_idx = vol_idx;
@@ -2698,8 +2696,7 @@ ModelObjectPtrs ModelObject::segment(size_t instance, unsigned int max_extruders
 #if 0
                     assert(vol->config.id().valid());
                     assert(vol->config.id() != volume->config.id());
-                    if (const ModelMaterial *material = volume->material())
-                        vol->set_material(volume->material_id(), *material);
+                    vol->set_material(volume->material_id(), *volume->material());
 #else
                     vol->config.set("extruder", auto_extruder_id(max_extruders, extruder_counter));
 #endif
