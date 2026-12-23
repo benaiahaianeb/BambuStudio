@@ -643,6 +643,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/HelioHistoryDialog.cpp
     GUI/BetaVersionDialog.hpp
     GUI/BetaVersionDialog.cpp
+    GUI/QRCodeDialog.hpp
+    GUI/QRCodeDialog.cpp
     GUI/SingleChoiceDialog.hpp
     GUI/SingleChoiceDialog.cpp
     GUI/CaliHistoryDialog.hpp

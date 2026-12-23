@@ -8,6 +8,7 @@
 #include "slic3r/GUI/IconManager.hpp"
 //BBS: add size adjust related
 #include "libslic3r/Model.hpp"
+#include "libslic3r/QRCode.hpp"
 #include "slic3r/GUI/Jobs/EmbossJob.hpp"
 namespace Slic3r {
 class ModelVolume;
@@ -23,6 +24,7 @@ enum class SLAGizmoEventType : unsigned char;
 class GLGizmoSVG : public GLGizmoBase
 {
     Emboss::DataBasePtr        create_emboss_data_base(std::shared_ptr<std::atomic<bool>> &cancel, ModelVolumeType volume_type, std::string_view filepath = "");
+    Emboss::DataBasePtr        create_emboss_data_base(std::shared_ptr<std::atomic<bool>> &cancel, ModelVolumeType volume_type, EmbossShape &&shape, const std::string &name);
     Emboss::CreateVolumeParams create_input(GLCanvas3D &canvas, ModelVolumeType volume_type);
 
 
@@ -46,6 +48,14 @@ public:
 
     bool create_volume(std::string_view svg_file, const Vec2d &mouse_pos, ModelVolumeType volume_type = ModelVolumeType::MODEL_PART);
     bool create_volume(std::string_view svg_file, ModelVolumeType volume_type = ModelVolumeType::MODEL_PART);
+    /// <summary>
+    /// Ask for content of a QR code and create volume from it
+    /// </summary>
+    /// <param name="volume_type">Object part / Negative volume / Modifier</param>
+    /// <param name="mouse_pos">Where to place the code, when empty it is placed on the selected object</param>
+    /// <returns>True on succesfull start creation otherwise False</returns>
+    bool create_qr_code(ModelVolumeType volume_type, const std::optional<Vec2d> &mouse_pos = {});
+
     /// <summary>
     /// Check whether volume is object containing only emboss volume
     /// </summary>
@@ -102,6 +112,9 @@ private:
     bool   init_texture(Emboss::Texture &texture, const ExPolygonsWithIds &shapes_with_ids, unsigned max_size_px, const std::vector<std::string> &shape_warnings);
     void   draw_preview();
     void   draw_filename();
+    void   draw_qr_code();
+    void   edit_qr_code();
+    void   change_shape(EmbossShape &&shape);
     void   draw_depth();
     void   draw_size();
     void   draw_use_surface();
@@ -166,6 +179,8 @@ private:
     BoundingBox         m_shape_bb;
     BoundingBox         m_origin_shape_bb;
     std::string         m_filename_preview;
+    // Set when the selected volume is a QR code
+    std::optional<QRCodeParams> m_qr_params;
     IconManager         m_icon_manager;
     IconManager::VIcons m_icons;
 };

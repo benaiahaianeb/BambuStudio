@@ -1,0 +1,25 @@
+# Windows x64 only build of the QR code branch. build_all.yml builds nine targets.
+name: Build QR code branch (Windows)
+
+on:
+  push:
+    branches:
+      - qr-code
+    paths:
+      - 'deps/**'
+      - 'src/**'
+      - 'resources/**'
+      - '**/CMakeLists.txt'
+      - '.github/workflows/build_*.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: windows-latest
+    secrets: inherit

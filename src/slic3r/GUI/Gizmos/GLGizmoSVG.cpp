@@ -11,6 +11,7 @@
 #include "slic3r/GUI/MainFrame.hpp" // to update title when add text
 #include "slic3r/GUI/NotificationManager.hpp"
 #include "slic3r/GUI/MsgDialog.hpp"
+#include "slic3r/GUI/QRCodeDialog.hpp"
 #include "slic3r/GUI/format.hpp"
 #include "slic3r/GUI/CameraUtils.hpp"
 
@@ -183,6 +184,22 @@ EmbossShape select_shape(std::string_view filepath, double tesselation_tolerance
     return shape;
 }
 
+// The code is an SVG without file on a disk
+EmbossShape create_qr_shape(const QRCode &code, double tesselation_tolerance = get_tesselation_tolerance(1.))
+{
+    EmbossShape::SvgFile svg;
+    svg.file_data = std::make_shared<std::string>(code.to_svg());
+    if (init_image(svg) == nullptr) return {};
+
+    EmbossShape shape;
+    shape.projection.depth       = 0.8; // [mm]
+    shape.projection.use_surface = false;
+    shape.shapes_with_ids        = create_shape_with_ids(*svg.image, NSVGLineParams{tesselation_tolerance});
+    if (shape.shapes_with_ids.empty()) return {};
+    shape.svg_file = std::move(svg);
+    return shape;
+}
+
 std::string get_file_name(const std::string &file_path)
 {
     if (file_path.empty()) return file_path;
@@ -257,6 +274,12 @@ Emboss::DataBasePtr GLGizmoSVG::create_emboss_data_base(std::shared_ptr<std::ato
         // canceled selection of SVG file
         return nullptr;
 
+    std::string name = volume_name(shape);
+    return create_emboss_data_base(cancel, volume_type, std::move(shape), name);
+}
+
+Emboss::DataBasePtr GLGizmoSVG::create_emboss_data_base(std::shared_ptr<std::atomic<bool>> &cancel, ModelVolumeType volume_type, EmbossShape &&shape, const std::string &name)
+{
     // Cancel previous Job, when it is in process
     // worker.cancel(); --> Use less in this case I want cancel only previous EmbossJob no other jobs
     // Cancel only EmbossUpdateJob no others
@@ -264,8 +287,6 @@ Emboss::DataBasePtr GLGizmoSVG::create_emboss_data_base(std::shared_ptr<std::ato
          cancel->store(true);
     // create new shared ptr to cancel new job
     cancel = std::make_shared<std::atomic<bool>>(false);
-
-    std::string name = volume_name(shape);
 
     auto result        = std::make_unique<Emboss::DataBase>(name, cancel, std::move(shape));
     result->is_outside = volume_type == ModelVolumeType::MODEL_PART;
@@ -470,6 +491,25 @@ bool GLGizmoSVG::create_volume(std::string_view svg_file, ModelVolumeType volume
     if (!base)
         return false; // Uninterpretable svg
     return start_create_volume_without_position(input, std::move(base));
+}
+
+bool GLGizmoSVG::create_qr_code(ModelVolumeType volume_type, const std::optional<Vec2d> &mouse_pos)
+{
+    // Remember look of the last code, but not its content
+    static QRCodeParams last_params;
+    QRCodeDialog dialog(wxGetApp().mainframe, last_params, false);
+    if (dialog.ShowModal() != wxID_OK) return false;
+    last_params = dialog.get_params();
+    last_params.text.clear();
+
+    EmbossShape shape = create_qr_shape(dialog.get_code());
+    if (shape.shapes_with_ids.empty()) return false;
+
+    Emboss::CreateVolumeParams input = create_input(m_parent, volume_type);
+    // TRN - Default name of a volume with QR code
+    Emboss::DataBasePtr base = create_emboss_data_base(m_job_cancel, volume_type, std::move(shape), _u8L("QR code"));
+    return mouse_pos.has_value() ? start_create_volume(input, std::move(base), *mouse_pos) :
+                                   start_create_volume_without_position(input, std::move(base));
 }
 
 bool GLGizmoSVG::is_svg_object(const ModelVolume &volume)
@@ -764,6 +804,8 @@ void GLGizmoSVG::set_volume_by_selection()
     m_volume_id      = volume->id();
     m_volume_shape   = es; // copy
     m_shape_warnings = create_shape_warnings(es, get_scale_for_tolerance());
+    if (svg_file.file_data != nullptr)
+        m_qr_params = QRCode::params_from_svg(*svg_file.file_data);
 
     // Calculate current angle of up vector
     m_angle    = calc_angle(selection);
@@ -789,6 +831,7 @@ void GLGizmoSVG::reset_volume() {
     m_volume_id.id = 0;
     m_volume_shape.shapes_with_ids.clear();
     m_filename_preview.clear();
+    m_qr_params.reset();
     m_shape_warnings.clear();
     // delete texture after finish imgui draw
     wxGetApp().plater()->CallAfter([this]() {
@@ -1341,7 +1384,10 @@ void GLGizmoSVG::draw_window()
     }
     draw_preview();
 
-    draw_filename();
+    if (m_qr_params.has_value())
+        draw_qr_code();
+    else
+        draw_filename();
     // Is SVG baked?
     if (m_volume == nullptr)
         return;
@@ -1609,14 +1655,56 @@ void GLGizmoSVG::draw_filename()
     if (file_changed) {
         float       scale              = get_scale_for_tolerance();
         double      tes_tol            = get_tesselation_tolerance(scale);
-        EmbossShape es_                = select_shape(m_volume_shape.svg_file->path, tes_tol);
-        m_volume_shape.svg_file        = std::move(es_.svg_file);
-        m_volume_shape.shapes_with_ids = std::move(es_.shapes_with_ids);
-        m_volume_shape.final_shape     = {}; // clear cache
-        m_shape_warnings               = create_shape_warnings(m_volume_shape, scale);
-        init_texture(m_texture, m_volume_shape.shapes_with_ids, m_gui_cfg->texture_max_size_px, m_shape_warnings);
-        process_job();
+        change_shape(select_shape(m_volume_shape.svg_file->path, tes_tol));
     }
+}
+
+void GLGizmoSVG::change_shape(EmbossShape &&shape)
+{
+    m_volume_shape.svg_file        = std::move(shape.svg_file);
+    m_volume_shape.shapes_with_ids = std::move(shape.shapes_with_ids);
+    m_volume_shape.final_shape     = {}; // clear cache
+    m_shape_warnings               = create_shape_warnings(m_volume_shape, get_scale_for_tolerance());
+    init_texture(m_texture, m_volume_shape.shapes_with_ids, m_gui_cfg->texture_max_size_px, m_shape_warnings);
+    process_job();
+}
+
+void GLGizmoSVG::draw_qr_code()
+{
+    if (m_filename_preview.empty()) {
+        // Text could contain more lines
+        std::string line = m_qr_params->text.substr(0, m_qr_params->text.find_first_of("\r\n"));
+        m_filename_preview = ImGuiWrapper::trunc(line, m_gui_cfg->input_width);
+    }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(m_filename_preview.c_str());
+    if (ImGui::IsItemHovered())
+        m_imgui->tooltip(m_qr_params->text, m_gui_cfg->max_tooltip_width);
+
+    ImGui::SameLine();
+    if (m_imgui->button(_L("Edit QR code")))
+        // Do not run modal dialog inside of ImGui frame
+        wxGetApp().plater()->CallAfter([this, id = m_volume_id]() {
+            if (m_volume != nullptr && m_volume_id == id) edit_qr_code();
+        });
+}
+
+void GLGizmoSVG::edit_qr_code()
+{
+    if (m_volume == nullptr || !m_qr_params.has_value()) return;
+    const ObjectID id = m_volume_id;
+    QRCodeDialog   dialog(wxGetApp().mainframe, *m_qr_params, true);
+    if (dialog.ShowModal() != wxID_OK || dialog.get_params() == *m_qr_params) return;
+    // Selection could be changed by a job finished while the dialog was open
+    if (m_volume == nullptr || m_volume_id != id) return;
+
+    // NOTE: New SvgFile has no path into .3mf, so copies of this volume keep their own code
+    EmbossShape shape = create_qr_shape(dialog.get_code(), get_tesselation_tolerance(get_scale_for_tolerance()));
+    if (shape.shapes_with_ids.empty()) return;
+    m_qr_params = dialog.get_params();
+    m_filename_preview.clear();
+    change_shape(std::move(shape));
+    m_parent.set_as_dirty();
 }
 
 void GLGizmoSVG::draw_depth()

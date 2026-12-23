@@ -26,6 +26,7 @@ add_executable(${_TEST_NAME}_tests
     test_triangle_selector.cpp
     test_debounce.cpp
     test_emboss.cpp
+    test_qrcode.cpp
     ../libnest2d/printer_parts.cpp
 	)
 
@@ -65,3 +66,9 @@ add_executable(libslic3r_meshboolean_tests cut_mesh_catch_main.cpp test_meshbool
 target_link_libraries(libslic3r_meshboolean_tests PRIVATE test_common libslic3r)
 set_property(TARGET libslic3r_meshboolean_tests PROPERTY FOLDER "tests")
 add_test(NAME libslic3r_meshboolean_tests COMMAND libslic3r_meshboolean_tests "[MeshBoolean]" ${CATCH_EXTRA_ARGS})
+
+# Runnable without the full suite
+add_executable(libslic3r_qrcode_tests cut_mesh_catch_main.cpp test_qrcode.cpp)
+target_link_libraries(libslic3r_qrcode_tests PRIVATE test_common libslic3r)
+set_property(TARGET libslic3r_qrcode_tests PROPERTY FOLDER "tests")
+add_test(NAME libslic3r_qrcode_tests COMMAND libslic3r_qrcode_tests "[QRCode]" ${CATCH_EXTRA_ARGS})

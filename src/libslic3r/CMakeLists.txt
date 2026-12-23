@@ -294,6 +294,10 @@ set(lisbslic3r_sources
     ObjectID.hpp
     NSVGUtils.cpp
     NSVGUtils.hpp
+    QRCode.cpp
+    QRCode.hpp
+    qrcodegen/qrcodegen.cpp
+    qrcodegen/qrcodegen.hpp
 	ParameterUtils.cpp
     ParameterUtils.hpp
     PerimeterGenerator.cpp

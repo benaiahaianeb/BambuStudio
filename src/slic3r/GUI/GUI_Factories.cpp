@@ -616,6 +616,7 @@ wxMenu* MenuFactory::append_submenu_add_generic(wxMenu* menu, ModelVolumeType ty
         }
     }
     append_menu_item_add_svg(sub_menu, type);
+    append_menu_item_add_qr_code(sub_menu, type);
     return sub_menu;
 }
 
@@ -667,6 +668,22 @@ static void append_menu_itemm_add_(const wxString &name, GLGizmosManager::EType 
 void MenuFactory::append_menu_item_add_svg(wxMenu *menu, ModelVolumeType type, bool is_submenu_item /* = true*/)
 {
     append_menu_itemm_add_(_L("SVG"), GLGizmosManager::Svg, menu, type, is_submenu_item);
+}
+
+void MenuFactory::append_menu_item_add_qr_code(wxMenu *menu, ModelVolumeType type)
+{
+    // Same types as SVG, see append_menu_itemm_add_
+    if (type != ModelVolumeType::MODEL_PART && type != ModelVolumeType::NEGATIVE_VOLUME && type != ModelVolumeType::PARAMETER_MODIFIER &&
+        type != ModelVolumeType::INVALID)
+        return;
+    auto add = [type](const wxCommandEvent &) {
+        const GLCanvas3D *canvas = plater()->canvas3D();
+        auto *            svg    = dynamic_cast<GLGizmoSVG *>(canvas->get_gizmos_manager().get_gizmo(GLGizmosManager::Svg));
+        if (svg == nullptr) return;
+        // no selected object means create new object
+        svg->create_qr_code(type == ModelVolumeType::INVALID ? ModelVolumeType::MODEL_PART : type, canvas->get_popup_menu_position());
+    };
+    append_menu_item(menu, wxID_ANY, _L("QR code") + dots, "", add, "menu_obj_qr", menu);
 }
 
 void MenuFactory::append_menu_items_add_volume(wxMenu* menu)
